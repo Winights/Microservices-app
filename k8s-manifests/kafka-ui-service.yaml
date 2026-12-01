@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    kompose.cmd: C:\Users\fgfgf\AppData\Local\Microsoft\WinGet\Packages\Kubernetes.kompose_Microsoft.Winget.Source_8wekyb3d8bbwe\kompose.exe convert -f .\docker-compose.k8s.yaml -o .\k8s-manifests
+    kompose.version: 1.38.0 (a8f5d1cbd)
+  labels:
+    io.kompose.service: kafka-ui
+  name: kafka-ui
+spec:
+  ports:
+    - name: "29093"
+      port: 29093
+      targetPort: 8080
+  selector:
+    io.kompose.service: kafka-ui

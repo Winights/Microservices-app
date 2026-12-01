@@ -1,0 +1,182 @@
+
+services:
+  # -------------------------
+  # Infrastructure
+  # -------------------------
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379:0:redis
+    ports:
+      - "29094:8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.7.13
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "22181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.7.13
+    restart: unless-stopped
+    depends_on:
+      - zookeeper
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    ports:
+      - "29093:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+
+  # -------------------------
+  # User Service
+  # -------------------------
+
+  user-service:
+    image: microservices-app-user-service:latest
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      HTTP_HOST: 0.0.0.0
+      DB_HOST: postgres
+      REDIS_HOST: redis
+      KAFKA_CLIENT_BROKERS: kafka:9092
+      DB_MIGRATIONS_RUN: "false"
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+  # -------------------------
+  # Auth Service
+  # -------------------------
+
+  auth:
+    image: microservices-app-auth:latest
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      HTTP_HOST: 0.0.0.0
+      REDIS_HOST: redis
+      ACCOUNT_URL: http://user-service:3000
+    ports:
+      - "9001:9001"
+    depends_on:
+      redis:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+
+  # -------------------------
+  # Transaction Service
+  # -------------------------
+
+  transaction:
+    image: microservices-app-transaction:latest
+    build:
+      context: ./transaction-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      HTTP_HOST: 0.0.0.0
+      DB_HOST: postgres
+      ACCOUNT_URL: http://user-service:3000/api/user/user
+      DB_MIGRATIONS_RUN: "false"
+      KAFKA_BROKER: kafka:9092
+    ports:
+      - "9002:9002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_started
+
+  # -------------------------
+  # Database migrations
+  # -------------------------
+
+  user-migrations:
+    image: microservices-app-user-migrations:latest
+    build:
+      context: ./user-service
+      dockerfile: Dockerfile.migrations
+    profiles:
+      - migrations
+    environment:
+      DB_HOST: postgres
+      DB_MIGRATIONS_RUN: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  transaction-migrations:
+    image: microservices-app-transaction-migrations:latest
+    build:
+      context: ./transaction-service
+      dockerfile: Dockerfile.migrations
+    profiles:
+      - migrations
+    environment:
+      DB_HOST: postgres
+      DB_MIGRATIONS_RUN: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data: {}
+  redis_data: {}

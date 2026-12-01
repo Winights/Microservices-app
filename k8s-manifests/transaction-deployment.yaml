@@ -1,0 +1,39 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    io.kompose.service: transaction
+  name: transaction
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      io.kompose.service: transaction
+  template:
+    metadata:
+      labels:
+        io.kompose.service: transaction
+    spec:
+      containers:
+        - name: transaction
+          image: microservices-app-transaction:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: transaction-env
+          env:
+            - name: ACCOUNT_URL
+              value: http://user-service:3000/api/user/user
+            - name: DB_HOST
+              value: postgres
+            - name: DB_MIGRATIONS_RUN
+              value: "false"
+            - name: HTTP_HOST
+              value: "0.0.0.0"
+            - name: KAFKA_BROKER
+              value: kafka:9092
+          ports:
+            - containerPort: 9002
+              protocol: TCP
+      restartPolicy: Always

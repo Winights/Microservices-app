@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim
+
+WORKDIR /transaction
+
+COPY package*.json ./
+
+RUN npm ci
+
+COPY . .
+
+CMD ["npm", "run", "migration:run"]
